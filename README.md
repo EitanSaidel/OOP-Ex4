@@ -30,7 +30,7 @@ python3 src/simulator.py --duration 60 --output results/sim_race_overlay.mp4 --c
 ```
 
 ### 3. Run the Live Autonomous RC Car (Demo Day)
-Connect your laptop to the Tech FPV Car Wi-Fi (`172.16.11.1`), then run:
+Connect laptop to the Tech FPV Car Wi-Fi, then run:
 ```bash
 python3 src/rc_driver.py --duration 60 --record-dir results/live_run
 ```
@@ -39,7 +39,7 @@ python3 src/rc_driver.py --duration 60 --record-dir results/live_run
 ```bash
 python3 webapp/server.py
 ```
-Open `http://<your-laptop-ip>:5000` on your smartphone browser.
+Open `http://laptop-ip>:5000` on browser.
 
 ### 5. Run Automated Tests
 ```bash
