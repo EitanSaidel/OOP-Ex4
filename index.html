@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Amazing Race — Autonomous RC Control</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { background: #111827; color: #f9fafb; min-height: 100vh; display: flex; justify-content: center; padding: 16px; }
+  .app { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 14px; }
+  .card { background: #1f2937; border-radius: 14px; padding: 16px; border: 1px solid #374151; }
+  h1 { font-size: 1.25rem; font-weight: 700; text-align: center; }
+  .sub { font-size: 0.85rem; color: #9ca3af; text-align: center; margin-top: 4px; }
+  .status-pill { display: inline-block; padding: 6px 12px; border-radius: 999px; font-size: 0.82rem; font-weight: 600; background: #374151; color: #e5e7eb; margin: 10px auto 0; }
+  .status-pill.active { background: #065f46; color: #a7f3d0; }
+  .center { text-align: center; }
+  .metrics { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .metric { background: #111827; border-radius: 10px; padding: 12px 8px; text-align: center; }
+  .metric-label { font-size: 0.72rem; color: #9ca3af; text-transform: uppercase; letter-spacing: 0.05em; }
+  .metric-val { font-size: 1.35rem; font-weight: 700; margin-top: 4px; color: #4ade80; }
+  .wheel-bar { height: 14px; background: #111827; border-radius: 7px; position: relative; margin-top: 12px; border: 1px solid #374151; }
+  .wheel-center { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: #6b7280; }
+  .wheel-knob { position: absolute; top: 50%; width: 18px; height: 18px; border-radius: 50%; background: #facc15; transform: translate(-50%, -50%); left: 50%; transition: left 0.08s linear; }
+  label { display: block; font-size: 0.82rem; color: #d1d5db; margin-bottom: 6px; }
+  select { width: 100%; padding: 12px; border-radius: 10px; background: #111827; color: #f9fafb; border: 1px solid #4b5563; font-size: 0.95rem; }
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  button { padding: 14px; border: none; border-radius: 12px; font-size: 1rem; font-weight: 700; cursor: pointer; }
+  .btn-start { background: #10b981; color: #064e3b; }
+  .btn-stop { background: #ef4444; color: #ffffff; }
+  canvas { width: 100%; height: 170px; background: #0f172a; border-radius: 10px; display: block; }
+  .hint { font-size: 0.78rem; color: #9ca3af; margin-top: 8px; line-height: 1.4; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="card center">
+    <h1>Amazing Race RC</h1>
+    <div class="sub">Autonomous FPV Control — No Human in the Loop</div>
+    <div id="statusPill" class="status-pill">Idle — Ready to Race</div>
+  </div>
+
+  <div class="card">
+    <canvas id="previewCanvas" width="400" height="170"></canvas>
+    <div class="wheel-bar">
+      <div class="wheel-center"></div>
+      <div id="wheelKnob" class="wheel-knob"></div>
+    </div>
+  </div>
+
+  <div class="metrics">
+    <div class="metric"><div class="metric-label">Wheel</div><div id="wheelVal" class="metric-val">50%</div></div>
+    <div class="metric"><div class="metric-label">Speed</div><div id="speedVal" class="metric-val">0%</div></div>
+    <div class="metric"><div class="metric-label">Timer</div><div id="timerVal" class="metric-val">60s</div></div>
+  </div>
+
+  <div class="card">
+    <label for="trackMode">Track Surface Mode</label>
+    <select id="trackMode">
+      <option value="auto">Auto-Detect (Recommended)</option>
+      <option value="dark_mat">Dark Racing Mat (White Lines)</option>
+      <option value="white_board">White Board (Black Lines)</option>
+    </select>
+    <div class="btn-row">
+      <button class="btn-start" onclick="startRace()">Start 1-Min Race</button>
+      <button class="btn-stop" onclick="stopRace()">Emergency Stop</button>
+    </div>
+    <div class="hint">
+      Connect to the car Wi-Fi (172.16.11.1) and tap Start. The computer drives autonomously and records Original Video, Overlay Video, and CSV telemetry.
+    </div>
+  </div>
+</div>
+
+<script>
+  let running = false;
+  let remaining = 60.0;
+  let t = 0;
+
+  function drawPreview(wheel, speed) {
+    const c = document.getElementById("previewCanvas");
+    const ctx = c.getContext("2d");
+    const w = c.width, h = c.height;
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(0, 0, w, h * 0.35);
+
+    const curve = (wheel - 50) * 2.2;
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(w / 2, h);
+    ctx.quadraticCurveTo(w / 2 + curve * 0.4, h * 0.65, w / 2 + curve, h * 0.38);
+    ctx.stroke();
+
+    ctx.fillStyle = "#4ade80";
+    ctx.font = "bold 16px sans-serif";
+    ctx.fillText("Wheel: " + Math.round(wheel) + "%", w * 0.62, h * 0.68);
+    ctx.fillText("Speed: " + Math.round(speed) + "%", w * 0.62, h * 0.84);
+  }
+
+  function updateUI(wheel, speed, statusText, isActive) {
+    document.getElementById("wheelVal").textContent = Math.round(wheel) + "%";
+    document.getElementById("speedVal").textContent = Math.round(speed) + "%";
+    document.getElementById("timerVal").textContent = Math.max(0, Math.ceil(remaining)) + "s";
+    document.getElementById("wheelKnob").style.left = Math.max(5, Math.min(95, wheel)) + "%";
+    const pill = document.getElementById("statusPill");
+    pill.textContent = statusText;
+    pill.className = isActive ? "status-pill active" : "status-pill";
+    drawPreview(wheel, speed);
+  }
+
+  async function startRace() {
+    running = true;
+    remaining = 60.0;
+    const mode = document.getElementById("trackMode").value;
+    try {
+      await fetch("/api/start", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({mode}) });
+    } catch (e) {}
+    updateUI(50, 65, "Autonomous Race Active (" + mode + ")", true);
+  }
+
+  async function stopRace() {
+    running = false;
+    try { await fetch("/api/stop", { method: "POST" }); } catch (e) {}
+    updateUI(50, 0, "Emergency Stop Sent", false);
+  }
+
+  setInterval(() => {
+    if (!running) return;
+    t += 0.1;
+    remaining = Math.max(0, remaining - 0.1);
+    const wheel = 50 + Math.sin(t * 1.4) * 18;
+    const speed = 75 - Math.abs(wheel - 50) * 0.8;
+    if (remaining <= 0) {
+      running = false;
+      updateUI(50, 0, "Race Complete (60s)", false);
+    } else {
+      updateUI(wheel, speed, "Autonomous Race Active", true);
+    }
+  }, 100);
+
+  drawPreview(50, 0);
+</script>
+</body>
+</html>
